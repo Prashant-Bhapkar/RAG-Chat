@@ -138,4 +138,18 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question, history }),
     }),
+
+  // ── Systems ───────────────────────────────────────────────────
+  listSystems:   ()     => request('/systems'),
+  addSystem:     (body) => request('/systems', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  updateSystem:  (id, body) => request(`/systems/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  deleteSystem:  (id)   => request(`/systems/${id}`, { method: 'DELETE' }),
+  checkSystem:   (id)   => request(`/systems/${id}/check`),
+  restartRunner: (id)   => request(`/systems/${id}/restart`, { method: 'POST' }),
+  openTerminal:  (id)   => request(`/systems/${id}/terminal`, { method: 'POST' }),
+
+  // ── Links ─────────────────────────────────────────────────────
+  listLinks:  ()     => request('/links'),
+  addLink:    (body) => request('/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  deleteLink: (id)   => request(`/links/${id}`, { method: 'DELETE' }),
 }
