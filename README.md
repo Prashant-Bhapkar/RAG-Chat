@@ -9,6 +9,7 @@
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-06B6D4?logo=tailwindcss&logoColor=white)
 ![MinIO](https://img.shields.io/badge/MinIO-Object_Storage-C72E49?logo=minio&logoColor=white)
 ![Qdrant](https://img.shields.io/badge/Qdrant-Vector_DB-DC244C)
+![xterm.js](https://img.shields.io/badge/xterm.js-5.5-green)
 
 ---
 
@@ -57,7 +58,6 @@ We built RAG-Chat to fill that gap: a production-grade RAG stack that you can st
 
 ### Good first contributions
 
-- [ ] Docker Compose file for one-command local setup
 - [ ] Persistent chat history (store sessions in PostgreSQL)
 - [ ] Multi-file drag-and-drop upload
 - [ ] Support for additional file types (`.pptx`, `.xlsx`, `.html`)
@@ -70,6 +70,20 @@ We built RAG-Chat to fill that gap: a production-grade RAG stack that you can st
 ---
 
 ## Features
+
+### System Health Monitor
+- **Real-time dashboard** of all your SSH-accessible servers — ping status, SSH connectivity, and service runner state shown at a glance
+- **In-browser SSH terminal** — click the terminal icon on any card to open a full interactive shell directly in the browser (powered by xterm.js + WebSocket PTY bridge); no separate SSH client needed
+- **One-click service restart** — restart a configured service on a remote host without leaving the page
+- **Edit system cards** — update IP, hostname, username, password, or service name at any time without re-adding the system
+- **Add / remove systems** as an admin; non-admin users can view status and open terminals
+- Works through corporate networks that use SSH ProxyJump / ProxyCommand (`~/.ssh/config` is respected because connections go through the host running the backend)
+
+### Quick Links
+- **Personal bookmark bar** — store and organise frequently visited URLs with a title, URL, and optional description
+- Open any link in a new tab with a single click
+- Admin users can add, edit, and delete links; regular users can view and use them
+- Useful for centralising team dashboards, monitoring tools, wikis, and runbooks alongside the RAG chat
 
 ### Document Management
 - **File browser** with grid and list views, breadcrumb navigation, and deep-search across all folders
@@ -149,11 +163,15 @@ We built RAG-Chat to fill that gap: a production-grade RAG stack that you can st
 | **Frontend** | React 18, Vite, Tailwind CSS | SPA, dev server, styling |
 | **Icons** | Lucide React | UI icons |
 | **HTTP client** | Axios (uploads), native fetch (API) | API communication |
-| **Backend** | Python 3.11+, FastAPI, Uvicorn | REST API, async background tasks |
+| **Browser terminal** | xterm.js (`@xterm/xterm`, `@xterm/addon-fit`) | In-browser SSH terminal with full ANSI support |
+| **Backend** | Python 3.11+, FastAPI, Uvicorn | REST API, async background tasks, WebSocket |
+| **WebSocket** | `websockets` Python package | Required for uvicorn WebSocket support |
+| **SSH automation** | `pexpect` + `sshpass` | PTY-based SSH checks that work through corporate DPI |
 | **Object Storage** | MinIO (S3-compatible) | File persistence |
 | **Vector Database** | Qdrant | Semantic similarity search |
-| **Relational DB** | PostgreSQL | Users, sessions, audit logs |
+| **Relational DB** | PostgreSQL | Users, sessions, audit logs, systems, links |
 | **Auth** | python-jose (JWT), bcrypt | Stateless sessions + password hashing |
+| **Credential storage** | Fernet symmetric encryption | SSH passwords encrypted at rest |
 | **PDF parsing** | PyMuPDF (fitz) | Text extraction from PDFs |
 | **DOCX parsing** | python-docx | Text extraction from Word files |
 | **LLM / Embeddings** | Any OpenAI-compatible API | Chat completions + text embeddings |
@@ -172,6 +190,7 @@ You need the following services running before starting:
 | **LLM Provider** | OpenAI, Groq, Azure OpenAI, or local Ollama | Must expose `/v1/embeddings` + `/v1/chat/completions` |
 | **Python** | 3.11+ | Backend runtime |
 | **Node.js** | 18+ | Frontend build tooling |
+| **sshpass** | `sudo apt-get install -y sshpass` | Required for SSH health checks (Linux only) |
 
 ---
 
@@ -232,10 +251,22 @@ JWT_SECRET=change-this-to-a-long-random-string
 JWT_EXPIRY_MINUTES=480
 ```
 
-### 3. Install backend dependencies
+### 3. Install all dependencies (recommended)
+
+A single script installs all system packages, Python dependencies, and Node modules:
 
 ```bash
-pip install -r requirements.txt
+bash setup.sh
+```
+
+This runs `sudo apt-get install sshpass`, `pip install -r requirements.txt` inside a virtual environment, and `npm install`. Skip to step 6 if you use this script.
+
+**Or install manually:**
+
+```bash
+sudo apt-get install -y sshpass        # system package
+pip install -r requirements.txt        # Python deps
+cd ../frontend && npm install          # Node deps
 ```
 
 ### 4. Start the backend
@@ -347,6 +378,18 @@ All endpoints live under the `/api` prefix.
 | `GET` | `/admin/users` | Admin | List all users |
 | `POST` | `/admin/users` | Admin | Create a user |
 | `DELETE` | `/admin/users/{id}` | Admin | Delete a user |
+| `GET` | `/systems` | User | List all monitored systems |
+| `POST` | `/systems` | Admin | Add a system to the health monitor |
+| `PUT` | `/systems/{id}` | Admin | Edit a system (IP, hostname, credentials) |
+| `DELETE` | `/systems/{id}` | Admin | Remove a system |
+| `POST` | `/systems/{id}/check` | User | Run SSH + ping check on demand |
+| `POST` | `/systems/{id}/restart` | Admin | Restart a service on the remote host |
+| `POST` | `/systems/{id}/terminal` | User | Open gnome-terminal with SSH (fallback) |
+| `WS` | `/systems/{id}/ws-terminal` | User | WebSocket PTY — powers in-browser terminal |
+| `GET` | `/links` | User | List all saved links |
+| `POST` | `/links` | Admin | Add a link |
+| `PUT` | `/links/{id}` | Admin | Edit a link |
+| `DELETE` | `/links/{id}` | Admin | Delete a link |
 
 Full interactive documentation available at `http://localhost:8000/docs`
 
@@ -356,6 +399,7 @@ Full interactive documentation available at `http://localhost:8000/docs`
 
 ```
 RAG-Chat/
+├── setup.sh                 # First-time setup: sshpass + pip + npm in one command
 ├── backend/
 │   ├── main.py              # FastAPI app, middleware, router registration
 │   ├── config.py            # Environment variable bindings
@@ -366,18 +410,21 @@ RAG-Chat/
 │   │   ├── chat.py          # RAG Q&A endpoint
 │   │   ├── auth.py          # Login, JWT, user management
 │   │   ├── health.py        # Liveness + readiness checks
-│   │   └── admin.py         # Logs, config, admin user management
+│   │   ├── admin.py         # Logs, config, admin user management
+│   │   ├── systems.py       # System health monitor + WebSocket SSH terminal
+│   │   └── links.py         # Quick links CRUD
 │   └── services/
 │       ├── storage.py       # MinIO operations (upload, list, delete, search)
 │       ├── embedding.py     # Chunking, Qdrant upsert, vector search, LLM calls
-│       ├── database.py      # PostgreSQL connection and queries
-│       └── auth.py          # JWT creation and verification
+│       ├── database.py      # PostgreSQL connection pool (with TCP keepalives)
+│       ├── auth.py          # JWT creation and verification
+│       └── ssh_checker.py   # pexpect-based SSH/ping checker + PTY terminal launcher
 └── frontend/
-    ├── vite.config.js       # Dev server + /api proxy config
+    ├── vite.config.js       # Dev server + /api proxy config (ws: true for WebSocket)
     ├── tailwind.config.js
     └── src/
         ├── App.jsx          # Client-side router + auth guard
-        ├── api/index.js     # Typed API client (all endpoints)
+        ├── api/index.js     # Typed API client (all endpoints including systems/links)
         ├── context/
         │   ├── AuthContext.jsx
         │   ├── ThemeContext.jsx
@@ -386,7 +433,9 @@ RAG-Chat/
             ├── browser/     # File browser, modals, detail panel, grid/list views
             ├── chat/        # Chat UI, message list, input area
             ├── admin/       # Admin dashboard (health, logs, config, users)
-            └── auth/        # Login page
+            ├── auth/        # Login page
+            ├── systems/     # System health cards, edit modal, SSH terminal modal
+            └── links/       # Quick links page
 ```
 
 ---
@@ -457,6 +506,8 @@ Built with these excellent open-source projects:
 - [MinIO](https://min.io/) — high-performance S3-compatible object storage
 - [Qdrant](https://qdrant.tech/) — vector similarity search engine
 - [React](https://react.dev/) + [Vite](https://vitejs.dev/) + [Tailwind CSS](https://tailwindcss.com/) — frontend stack
+- [xterm.js](https://xtermjs.org/) — full-featured browser terminal emulator powering the in-browser SSH terminal
+- [pexpect](https://pexpect.readthedocs.io/) — PTY-based process control for reliable SSH automation through corporate networks
 - [PyMuPDF](https://pymupdf.readthedocs.io/) — PDF text extraction
 - [python-docx](https://python-docx.readthedocs.io/) — Word document parsing
 - [Lucide](https://lucide.dev/) — clean, consistent icon library
